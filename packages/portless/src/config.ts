@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { isFrameworkCommand } from "./cli-utils.js";
 
 export class ConfigValidationError extends Error {
   constructor(message: string) {
@@ -209,15 +210,56 @@ export function detectPackageManager(cwd: string): PackageManager {
   return "npm";
 }
 
+/** Shell metacharacters that, when present in a script, disqualify inlining. */
+const SHELL_META_RE = /[&|;<>`$()]/;
+
 /**
- * Resolve a named script to a package-manager-delegated command.
- * Returns e.g. `["pnpm", "run", "dev"]` instead of parsing the script contents.
+ * Read the raw script string from package.json without splitting it.
+ * Returns null if the script is missing or unreadable.
+ */
+function readScriptString(scriptName: string, packageDir: string): string | null {
+  try {
+    const raw = fs.readFileSync(path.join(packageDir, "package.json"), "utf-8");
+    const pkg = JSON.parse(raw);
+    const value = pkg?.scripts?.[scriptName];
+    return typeof value === "string" ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Resolve a named script to a runnable command.
+ *
+ * For simple framework scripts (e.g. `"dev": "vite"`), returns the inlined
+ * command (`["vite"]`) so {@link injectFrameworkFlags} can detect the
+ * framework and append `--port`. Without this, zero-arg mode produces
+ * `["pm", "run", "dev"]`, which hides the framework name and causes the
+ * dev server to bind to its default port instead of the proxy's. See #285.
+ *
+ * Falls back to `["pm", "run", scriptName]` when the script contains shell
+ * metacharacters, defines `pre`/`post` hooks, or doesn't resolve to a known
+ * framework — preserving package-manager lifecycle semantics in those cases.
+ *
  * Returns null if the script doesn't exist.
  */
 export function resolveScriptCommand(scriptName: string, packageDir: string): string[] | null {
-  if (!hasScript(scriptName, packageDir)) return null;
+  const script = readScriptString(scriptName, packageDir);
+  if (script === null) return null;
   const pm = detectPackageManager(packageDir);
-  return [pm, "run", scriptName];
+  const fallback = [pm, "run", scriptName];
+
+  if (SHELL_META_RE.test(script)) return fallback;
+  if (
+    readScriptString("pre" + scriptName, packageDir) !== null ||
+    readScriptString("post" + scriptName, packageDir) !== null
+  ) {
+    return fallback;
+  }
+
+  const inlined = splitCommand(script);
+  if (inlined.length > 0 && isFrameworkCommand(inlined)) return inlined;
+  return fallback;
 }
 
 /** Split a command string on whitespace, respecting quotes and backslash escapes. */

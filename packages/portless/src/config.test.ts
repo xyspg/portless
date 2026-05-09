@@ -622,6 +622,78 @@ describe("resolveScriptCommand", () => {
     expect(resolveScriptCommand("dev", tmpDir)).toEqual(["pnpm", "run", "dev"]);
   });
 
+  it("inlines a simple framework script so injectFrameworkFlags can detect it", () => {
+    fs.writeFileSync(path.join(tmpDir, "bun.lock"), "");
+    fs.writeFileSync(
+      path.join(tmpDir, "package.json"),
+      JSON.stringify({ scripts: { dev: "vite" } })
+    );
+    expect(resolveScriptCommand("dev", tmpDir)).toEqual(["vite"]);
+  });
+
+  it("inlines a framework script that already has flags", () => {
+    fs.writeFileSync(path.join(tmpDir, "bun.lock"), "");
+    fs.writeFileSync(
+      path.join(tmpDir, "package.json"),
+      JSON.stringify({ scripts: { dev: "vite --mode development" } })
+    );
+    expect(resolveScriptCommand("dev", tmpDir)).toEqual(["vite", "--mode", "development"]);
+  });
+
+  it("inlines a script that calls a framework via a package runner", () => {
+    fs.writeFileSync(path.join(tmpDir, "bun.lock"), "");
+    fs.writeFileSync(
+      path.join(tmpDir, "package.json"),
+      JSON.stringify({ scripts: { dev: "bunx --bun vite" } })
+    );
+    expect(resolveScriptCommand("dev", tmpDir)).toEqual(["bunx", "--bun", "vite"]);
+  });
+
+  it("does not inline scripts containing shell metacharacters", () => {
+    fs.writeFileSync(path.join(tmpDir, "bun.lock"), "");
+    fs.writeFileSync(
+      path.join(tmpDir, "package.json"),
+      JSON.stringify({ scripts: { dev: "vite && echo done" } })
+    );
+    expect(resolveScriptCommand("dev", tmpDir)).toEqual(["bun", "run", "dev"]);
+  });
+
+  it("does not inline scripts with env-var prefixes", () => {
+    fs.writeFileSync(path.join(tmpDir, "bun.lock"), "");
+    fs.writeFileSync(
+      path.join(tmpDir, "package.json"),
+      JSON.stringify({ scripts: { dev: "NODE_ENV=development vite" } })
+    );
+    expect(resolveScriptCommand("dev", tmpDir)).toEqual(["bun", "run", "dev"]);
+  });
+
+  it("does not inline when a pre-script hook exists", () => {
+    fs.writeFileSync(path.join(tmpDir, "bun.lock"), "");
+    fs.writeFileSync(
+      path.join(tmpDir, "package.json"),
+      JSON.stringify({ scripts: { predev: "echo before", dev: "vite" } })
+    );
+    expect(resolveScriptCommand("dev", tmpDir)).toEqual(["bun", "run", "dev"]);
+  });
+
+  it("does not inline when a post-script hook exists", () => {
+    fs.writeFileSync(path.join(tmpDir, "bun.lock"), "");
+    fs.writeFileSync(
+      path.join(tmpDir, "package.json"),
+      JSON.stringify({ scripts: { dev: "vite", postdev: "echo after" } })
+    );
+    expect(resolveScriptCommand("dev", tmpDir)).toEqual(["bun", "run", "dev"]);
+  });
+
+  it("does not inline non-framework scripts", () => {
+    fs.writeFileSync(path.join(tmpDir, "pnpm-lock.yaml"), "");
+    fs.writeFileSync(
+      path.join(tmpDir, "package.json"),
+      JSON.stringify({ scripts: { dev: "node server.js" } })
+    );
+    expect(resolveScriptCommand("dev", tmpDir)).toEqual(["pnpm", "run", "dev"]);
+  });
+
   it("returns null when script is missing", () => {
     fs.writeFileSync(path.join(tmpDir, "pnpm-lock.yaml"), "");
     fs.writeFileSync(

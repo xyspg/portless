@@ -886,6 +886,15 @@ const PACKAGE_RUNNERS: Record<string, string[]> = {
 };
 
 /**
+ * Return whether `commandArgs` resolves to a framework that needs `--port`
+ * injection (directly or via a known package runner). Exposed so script
+ * resolution can decide whether inlining a script gains anything.
+ */
+export function isFrameworkCommand(commandArgs: string[]): boolean {
+  return findFrameworkBasename(commandArgs) !== null;
+}
+
+/**
  * Find the basename of the framework command inside `commandArgs`, looking
  * past known package runners (npx, bunx, yarn dlx, …) and their flags.
  */
